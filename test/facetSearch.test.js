@@ -235,6 +235,23 @@ describe("Facet search", () => {
       expect(valuesAndCounts(result.facetHits)).toEqual(await facetCounts("brand", "sam"));
       expect(result.facetHits[0].isRefined).toBe(false);
     });
+
+    it("returns maxFacetHits values for the searched facet without fetching hits", async () => {
+      const { searchClient, requests } = createAdapter();
+      const helper = algoliasearchHelperV3(searchClient, "products", {
+        disjunctiveFacets: ["brand"],
+        facets: ["categories"],
+        maxValuesPerFacet: 30,
+        hitsPerPage: 15,
+      });
+
+      const result = await helper.searchForFacetValues("brand", "", 3);
+
+      expect(requests[0].body.searches[0]).toEqual(
+        expect.objectContaining({ facet_by: "brand", max_facet_values: 3, per_page: 0 }),
+      );
+      expect(valuesAndCounts(result.facetHits)).toEqual(await facetCounts("brand", "", { max_facet_values: 3 }));
+    });
   });
 
   describe("with union search enabled", () => {

@@ -20,23 +20,9 @@ export default class TypesenseInstantsearchAdapter {
   async searchTypesenseAndAdapt(instantsearchRequests) {
     // Newer InstantSearch helpers send facet searches through search().
     // Keep them outside union searches, then restore the original result order.
-    const facets = instantsearchRequests.filter((request) => request.type === "facet");
-    if (facets.length) {
+    const facetRequests = instantsearchRequests.filter((request) => request.type === "facet");
+    if (facetRequests.length) {
       const hits = instantsearchRequests.filter((request) => request.type !== "facet");
-      const facetRequests = facets.map(({ facet, params = {}, ...request }) => {
-        const facetName = facet ?? params.facetName;
-        return {
-          ...request,
-          params: {
-            ...params,
-            facetName,
-            facets: [facetName],
-            maxValuesPerFacet: params.maxFacetHits ?? params.maxValuesPerFacet,
-            // Facet searches only read facet_counts, even when facetQuery is empty
-            hitsPerPage: 0,
-          },
-        };
-      });
       const [hitResults, facetResults] = await Promise.all([
         hits.length ? this.searchTypesenseAndAdapt(hits) : { results: [] },
         this.searchTypesenseForFacetValuesAndAdapt(facetRequests),
@@ -99,7 +85,9 @@ export default class TypesenseInstantsearchAdapter {
     }
   }
 
-  async searchTypesenseForFacetValuesAndAdapt(instantsearchRequests) {
+  async searchTypesenseForFacetValuesAndAdapt(facetSearchRequests) {
+    // algoliasearch-helper 3 sends `params.facetName`, algoliasearch-helper 4 sends `facet`
+    const instantsearchRequests = facetSearchRequests.map((request) => this._adaptFacetSearchRequest(request));
     let typesenseResponse;
     try {
       typesenseResponse = await this._adaptAndPerformTypesenseRequest(
@@ -122,6 +110,22 @@ export default class TypesenseInstantsearchAdapter {
       console.error(error);
       throw error;
     }
+  }
+
+  // eslint-disable-next-line no-unused-vars
+  _adaptFacetSearchRequest({ type, facet, params = {}, ...request }) {
+    const facetName = facet ?? params.facetName;
+    return {
+      ...request,
+      params: {
+        ...params,
+        facetName,
+        facets: [facetName],
+        maxValuesPerFacet: params.maxFacetHits ?? params.maxValuesPerFacet,
+        // Facet searches only read facet_counts, even when facetQuery is empty
+        hitsPerPage: 0,
+      },
+    };
   }
 
   // Facet searches only read facet counts. Send them as a plain multi search: a union would merge them,
