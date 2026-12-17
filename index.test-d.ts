@@ -15,6 +15,11 @@ expectAssignable<HelperV4Client>(adapter.clearCache());
 expectNotType<any>(adapter.searchClient);
 expectError<number>(adapter.searchClient);
 adapter.searchClient.search([{ indexName: "products", type: "facet", facet: "brand", params: { facetQuery: "ni" } }]);
+adapter.searchClient.search([{ indexName: "products", params: { query: "phone" } }]);
+// The adapter reads `params` of every request and `facet` of facet requests
+expectError(adapter.searchClient.search([{ indexName: "products" }]));
+expectError(adapter.searchClient.search([{ indexName: "products", type: "facet", params: { facetQuery: "ni" } }]));
+adapter.searchClient.addAlgoliaAgent?.("my-app", "1.0.0");
 adapter.searchClient.searchForFacetValues([
   { indexName: "products", params: { facetName: "brand", facetQuery: "ni" } },
 ]);

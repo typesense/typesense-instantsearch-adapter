@@ -1,13 +1,10 @@
 // These types don't import from instantsearch.js: React InstantSearch 8 and Vue InstantSearch 5 apps
 // don't install it, and an unresolved import would turn `searchClient` into `any`.
 // They stay assignable to the `searchClient` option of InstantSearch v4 and v5.
-interface InstantSearchRequest {
-  indexName: string;
-  /** algoliasearch-helper 4 (InstantSearch.js 5) sends facet searches with `type: "facet"` */
-  type?: "default" | "facet";
-  facet?: string;
-  params?: object;
-}
+type InstantSearchRequest =
+  | { indexName: string; type?: "default"; params: object }
+  /** algoliasearch-helper 4 (InstantSearch.js 5) sends facet searches through search() */
+  | { indexName: string; type: "facet"; facet: string; params: object };
 
 interface SearchClient {
   search(requests: readonly InstantSearchRequest[]): Promise<{ results: any[] }>;
@@ -18,6 +15,8 @@ interface SearchClient {
    */
   searchForFacetValues(requests: any): Promise<any>;
   clearCache(): SearchClient;
+  /** Not implemented by the adapter. Declared, like on Algolia's clients, so `addAlgoliaAgent?.()` type-checks. */
+  addAlgoliaAgent?(segment: string, version?: string): void;
 }
 
 import type { ConfigurationOptions } from "typesense/lib/Typesense/Configuration";
