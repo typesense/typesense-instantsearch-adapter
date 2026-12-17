@@ -552,6 +552,35 @@ export class SearchRequestAdapter {
       .join(",");
   }
 
+  // A facet search needs its own facet in facet_by, even when facet_by is set in the search parameters.
+  // Reuse that facet's entry from those parameters, so options like `brand(sort_by: _alpha:asc)` still apply.
+  _adaptFacetSearchFacetBy(facetName, configuredFacetBy, collectionName) {
+    const configuredEntry = this._splitFacetBy(configuredFacetBy).find(
+      (entry) => entry.split("(")[0].trim() === facetName,
+    );
+    return configuredEntry ?? this._adaptFacetBy(facetName, collectionName);
+  }
+
+  // Split "a,b(sort_by: _alpha:asc),c" on the commas outside parentheses
+  _splitFacetBy(facetBy) {
+    if (!facetBy) return [];
+    const entries = [];
+    let depth = 0;
+    let current = "";
+    for (const char of facetBy) {
+      if (char === "(") depth += 1;
+      if (char === ")") depth -= 1;
+      if (char === "," && depth === 0) {
+        entries.push(current.trim());
+        current = "";
+      } else {
+        current += char;
+      }
+    }
+    entries.push(current.trim());
+    return entries.filter((entry) => entry !== "");
+  }
+
   _adaptRulesContextsToOverrideTags(ruleContexts) {
     return ruleContexts.join(",");
   }
@@ -581,8 +610,13 @@ export class SearchRequestAdapter {
     Object.assign(typesenseSearchParams, {
       collection: adaptedCollectionName,
       q: params.query === "" || params.query === undefined ? "*" : params.query,
-      facet_by:
-        snakeCasedAdditionalSearchParameters.facet_by || this._adaptFacetBy(params.facets, adaptedCollectionName),
+      facet_by: params.facetName
+        ? this._adaptFacetSearchFacetBy(
+            params.facetName,
+            snakeCasedAdditionalSearchParameters.facet_by,
+            adaptedCollectionName,
+          )
+        : snakeCasedAdditionalSearchParameters.facet_by || this._adaptFacetBy(params.facets, adaptedCollectionName),
       filter_by: this._adaptFilters(params, adaptedCollectionName) || snakeCasedAdditionalSearchParameters.filter_by,
       sort_by: adaptedSortBy || snakeCasedAdditionalSearchParameters.sort_by,
       max_facet_values: params.maxValuesPerFacet,

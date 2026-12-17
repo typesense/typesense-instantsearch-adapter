@@ -254,6 +254,54 @@ describe("Facet search", () => {
     });
   });
 
+  describe("with facet_by in additionalSearchParameters", () => {
+    [
+      ["algoliasearch-helper 3", algoliasearchHelperV3],
+      ["algoliasearch-helper 4", algoliasearchHelperV4],
+    ].forEach(([helperName, algoliasearchHelper]) => {
+      it(`searches the requested facet with ${helperName}`, async () => {
+        const { searchClient, requests } = createAdapter({
+          additionalSearchParameters: { query_by: "name,description", facet_by: "categories" },
+        });
+        const helper = algoliasearchHelper(searchClient, "products", { disjunctiveFacets: ["brand"] });
+
+        const matching = await helper.searchForFacetValues("brand", "sam", 5);
+        const top = await helper.searchForFacetValues("brand", "", 5);
+
+        expect(requests.map((request) => request.body.searches[0].facet_by)).toEqual(["brand", "brand"]);
+        expect(valuesAndCounts(matching.facetHits)).toEqual(await facetCounts("brand", "sam"));
+        expect(valuesAndCounts(top.facetHits)).toEqual(await facetCounts("brand", "", { max_facet_values: 5 }));
+      });
+    });
+
+    it("keeps the options given for the searched facet", async () => {
+      const facetBy = "categories,brand(sort_by: _alpha:asc)";
+      const { searchClient, requests } = createAdapter({
+        additionalSearchParameters: { query_by: "name,description", facet_by: facetBy },
+      });
+      const helper = algoliasearchHelperV4(searchClient, "products", { disjunctiveFacets: ["brand"] });
+
+      const result = await helper.searchForFacetValues("brand", "", 5);
+
+      expect(requests[0].body.searches[0].facet_by).toBe("brand(sort_by: _alpha:asc)");
+      expect(valuesAndCounts(result.facetHits)).toEqual(
+        await facetCounts("brand", "", { facet_by: "brand(sort_by: _alpha:asc)", max_facet_values: 5 }),
+      );
+      const values = result.facetHits.map((hit) => hit.value);
+      expect(values).toEqual([...values].sort((a, b) => a.localeCompare(b)));
+    });
+
+    it("still sends the configured facet_by for hit searches", async () => {
+      const { searchClient, requests } = createAdapter({
+        additionalSearchParameters: { query_by: "name,description", facet_by: "categories" },
+      });
+
+      await searchClient.search([{ indexName: "products", params: { query: "phone", facets: ["brand"] } }]);
+
+      expect(requests[0].body.searches[0].facet_by).toBe("categories");
+    });
+  });
+
   describe("with union search enabled", () => {
     it("sends facet searches as a regular multi search", async () => {
       const { adapter, searchClient, requests } = createAdapter({ union: true });
