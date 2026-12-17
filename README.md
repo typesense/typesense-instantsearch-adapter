@@ -659,55 +659,76 @@ const typesenseInstantsearchAdapter = new TypesenseInstantSearchAdapter({
 
 > Available as of typesense-instantsearch-adapter `2.7.0-3`
 
-The general idea is to first hook into the query life-cycle of Instantsearch, intercept the typed query and send it to an embedding API, fetch the embeddings and then send the vectors to Typesense to do a nearest neighbor vector search.
+If your collection has an embedding field that Typesense generates from other fields (see [Vector Search](https://typesense.org/docs/latest/api/vector-search.html)), Typesense also turns each query into an embedding: add the embedding field to `query_by`, and set `vector_query` with an empty vector to choose how many nearest neighbors to fetch.
 
 Here's a demo that you can run locally to see this in action: [https://github.com/typesense/showcase-hn-comments-semantic-search](https://github.com/typesense/showcase-hn-comments-semantic-search).
 
-Here's how to do this in Instantsearch.js:
+Here's how to do this in Instantsearch.js. The example switches between keyword, semantic and hybrid search with a `<select id="search-type-select">`. Each search type has its own adapter, and the search client sends every request through the adapter for the selected search type:
 
 ```javascript
-const typesenseInstantsearchAdapter = new TypesenseInstantSearchAdapter({
-  server: {
-    apiKey: "xyz",
-    nodes: [
-      {
-        host: "localhost",
-        port: "8108",
-        path: "/",
-        protocol: "http",
-      },
-    ],
-  },
-  additionalSearchParameters,
-});
-// from https://github.com/typesense/showcase-hn-comments-semantic-search/blob/8a33006cae58b425c53f56a64e1273e808cd9375/src/js/index.js#L101
-const searchClient = typesenseInstantsearchAdapter.searchClient;
-search = instantsearch({
-  searchClient,
+function createAdapter(additionalSearchParameters) {
+  return new TypesenseInstantSearchAdapter({
+    server: {
+      apiKey: "xyz",
+      nodes: [
+        {
+          host: "localhost",
+          port: "8108",
+          path: "/",
+          protocol: "http",
+        },
+      ],
+    },
+    additionalSearchParameters: { ...additionalSearchParameters, exclude_fields: "embedding" },
+  });
+}
+
+// Keyword search uses the text field, semantic search the embedding field, and hybrid search both.
+// Fetch 200 nearest neighbors, so semantic and hybrid results can be paginated.
+const adapters = {
+  keyword: createAdapter({ query_by: "text" }),
+  semantic: createAdapter({ query_by: "embedding", vector_query: "embedding:([], k:200)" }),
+  hybrid: createAdapter({ query_by: "text,embedding", vector_query: "embedding:([], k:200)" }),
+};
+const searchTypeSelect = document.querySelector("#search-type-select");
+const selectedClient = () => adapters[searchTypeSelect.value].searchClient;
+
+// If the search type changes while a search runs, search again with the new one,
+// so the results never come from a search type that's no longer selected
+async function searchWithSelectedType(method, requests) {
+  const searchType = searchTypeSelect.value;
+  const response = await adapters[searchType].searchClient[method](requests);
+  return searchType === searchTypeSelect.value ? response : searchWithSelectedType(method, requests);
+}
+
+const search = instantsearch({
   indexName: INDEX_NAME,
   routing: true,
-  async searchFunction(helper) {
-    // This fetches 200 (nearest neighbor) results for semantic / hybrid search
-
-    let query = helper.getQuery().query;
-    const page = helper.getPage(); // Retrieve the current page
-
-    if (query !== "" && ["semantic", "hybrid"].includes($("#search-type-select").val())) {
-      console.log(helper.getQuery().query);
-      helper
-        .setQueryParameter(
-          "typesenseVectorQuery", // <=== Special parameter that only works in typesense-instantsearch-adapter@2.7.0-3 and above
-          `embedding:([], k:200)`,
-        )
-        .setPage(page)
-        .search();
-      console.log(helper.getQuery().query);
-    } else {
-      helper.setQueryParameter("typesenseVectorQuery", null).setPage(page).search();
-    }
+  searchClient: {
+    search: (requests) => searchWithSelectedType("search", requests),
+    searchForFacetValues: (requests) => searchWithSelectedType("searchForFacetValues", requests),
+    // search.refresh() calls clearCache, so switching search types never shows cached results
+    clearCache: () => selectedClient().clearCache(),
   },
 });
+
+search.addWidgets([
+  configure({ hitsPerPage: 15 }),
+  searchBox({ container: "#searchbox" }),
+  refinementList({ container: "#by", attribute: "by", searchable: true }),
+  hits({
+    container: "#hits",
+    templates: { item: (hit, { components }) => components.Highlight({ hit, attribute: "text" }) },
+  }),
+  pagination({ container: "#pagination" }),
+]);
+search.start();
+
+// Search again with the new search type, keeping the query, refinements and page
+searchTypeSelect.addEventListener("change", () => search.refresh());
 ```
+
+Semantic search returns at most `k` results, 200 here. With 15 hits per page that's 14 pages, so switching to semantic search on a later keyword page shows no results.
 
 ## Caching
 

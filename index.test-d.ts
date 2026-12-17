@@ -1,6 +1,28 @@
-import { expectAssignable, expectError, expectNotAssignable } from "tsd";
+import { expectAssignable, expectError, expectNotAssignable, expectNotType } from "tsd";
 import TypesenseInstantsearchAdapter, { TypesenseInstantsearchAdapterOptions } from ".";
 import { NodeConfiguration } from "typesense/lib/Typesense/Configuration";
+import type algoliasearchHelperV3 from "algoliasearch-helper-v3";
+import type algoliasearchHelperV4 from "algoliasearch-helper-v4";
+
+// `searchClient` must fit the `searchClient` option of InstantSearch v4 (algoliasearch-helper 3)
+// and v5 (algoliasearch-helper 4) without importing either package's types.
+declare const adapter: TypesenseInstantsearchAdapter;
+type HelperV3Client = Parameters<algoliasearchHelperV3.AlgoliaSearchHelper["setClient"]>[0];
+type HelperV4Client = Parameters<algoliasearchHelperV4.AlgoliaSearchHelper["setClient"]>[0];
+expectAssignable<HelperV3Client>(adapter.searchClient);
+expectAssignable<HelperV4Client>(adapter.searchClient);
+expectAssignable<HelperV4Client>(adapter.clearCache());
+expectNotType<any>(adapter.searchClient);
+expectError<number>(adapter.searchClient);
+adapter.searchClient.search([{ indexName: "products", type: "facet", facet: "brand", params: { facetQuery: "ni" } }]);
+adapter.searchClient.search([{ indexName: "products", params: { query: "phone" } }]);
+// The adapter reads `params` of every request and `facet` of facet requests
+expectError(adapter.searchClient.search([{ indexName: "products" }]));
+expectError(adapter.searchClient.search([{ indexName: "products", type: "facet", params: { facetQuery: "ni" } }]));
+adapter.searchClient.addAlgoliaAgent?.("my-app", "1.0.0");
+adapter.searchClient.searchForFacetValues([
+  { indexName: "products", params: { facetName: "brand", facetQuery: "ni" } },
+]);
 
 expectAssignable<TypesenseInstantsearchAdapterOptions>({
   server: {

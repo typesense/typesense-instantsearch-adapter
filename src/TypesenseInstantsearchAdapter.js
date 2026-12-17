@@ -18,6 +18,38 @@ export default class TypesenseInstantsearchAdapter {
   }
 
   async searchTypesenseAndAdapt(instantsearchRequests) {
+    // Newer InstantSearch helpers send facet searches through search().
+    // Keep them outside union searches, then restore the original result order.
+    const facets = instantsearchRequests.filter((request) => request.type === "facet");
+    if (facets.length) {
+      const hits = instantsearchRequests.filter((request) => request.type !== "facet");
+      const facetRequests = facets.map(({ facet, params = {}, ...request }) => {
+        const facetName = facet ?? params.facetName;
+        return {
+          ...request,
+          params: {
+            ...params,
+            facetName,
+            facets: [facetName],
+            maxValuesPerFacet: params.maxFacetHits ?? params.maxValuesPerFacet,
+            // Facet searches only read facet_counts, even when facetQuery is empty
+            hitsPerPage: 0,
+          },
+        };
+      });
+      const [hitResults, facetResults] = await Promise.all([
+        hits.length ? this.searchTypesenseAndAdapt(hits) : { results: [] },
+        this.searchTypesenseForFacetValuesAndAdapt(facetRequests),
+      ]);
+      let hitIndex = 0;
+      let facetIndex = 0;
+      return {
+        results: instantsearchRequests.map((request) =>
+          request.type === "facet" ? facetResults[facetIndex++] : hitResults.results[hitIndex++],
+        ),
+      };
+    }
+
     let typesenseResponse;
     try {
       typesenseResponse = await this._adaptAndPerformTypesenseRequest(instantsearchRequests);
@@ -70,7 +102,10 @@ export default class TypesenseInstantsearchAdapter {
   async searchTypesenseForFacetValuesAndAdapt(instantsearchRequests) {
     let typesenseResponse;
     try {
-      typesenseResponse = await this._adaptAndPerformTypesenseRequest(instantsearchRequests);
+      typesenseResponse = await this._adaptAndPerformTypesenseRequest(
+        instantsearchRequests,
+        this._facetSearchConfiguration(),
+      );
 
       const adaptedResponses = typesenseResponse.results.map((typesenseResult, index) => {
         this._validateTypesenseResult(typesenseResult);
@@ -89,8 +124,27 @@ export default class TypesenseInstantsearchAdapter {
     }
   }
 
-  async _adaptAndPerformTypesenseRequest(instantsearchRequests) {
-    const requestAdapter = new SearchRequestAdapter(instantsearchRequests, this.typesenseClient, this.configuration);
+  // Facet searches only read facet counts. Send them as a plain multi search: a union would merge them,
+  // and conversation parameters would share the first request's query and ask for an answer.
+  _facetSearchConfiguration() {
+    const withoutConversation = (parameters = {}) =>
+      Object.fromEntries(Object.entries(parameters).filter(([key]) => !key.startsWith("conversation")));
+
+    return {
+      ...this.configuration,
+      union: false,
+      additionalSearchParameters: withoutConversation(this.configuration.additionalSearchParameters),
+      collectionSpecificSearchParameters: Object.fromEntries(
+        Object.entries(this.configuration.collectionSpecificSearchParameters).map(([collection, parameters]) => [
+          collection,
+          withoutConversation(parameters),
+        ]),
+      ),
+    };
+  }
+
+  async _adaptAndPerformTypesenseRequest(instantsearchRequests, configuration = this.configuration) {
+    const requestAdapter = new SearchRequestAdapter(instantsearchRequests, this.typesenseClient, configuration);
     const typesenseResponse = await requestAdapter.request();
     return typesenseResponse;
   }
