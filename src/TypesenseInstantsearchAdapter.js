@@ -112,11 +112,12 @@ export default class TypesenseInstantsearchAdapter {
     }
   }
 
-  // eslint-disable-next-line no-unused-vars
-  _adaptFacetSearchRequest({ type, facet, params = {}, ...request }) {
+  // Marks the request as a facet search for SearchRequestAdapter, whichever helper sent it
+  _adaptFacetSearchRequest({ facet, params = {}, ...request }) {
     const facetName = facet ?? params.facetName;
     return {
       ...request,
+      type: "facet",
       params: {
         ...params,
         facetName,

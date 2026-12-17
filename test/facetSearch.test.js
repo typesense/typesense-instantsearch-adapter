@@ -291,6 +291,83 @@ describe("Facet search", () => {
       expect(values).toEqual([...values].sort((a, b) => a.localeCompare(b)));
     });
 
+    [
+      ["algoliasearch-helper 3", algoliasearchHelperV3],
+      ["algoliasearch-helper 4", algoliasearchHelperV4],
+    ].forEach(([helperName, algoliasearchHelper]) => {
+      it(`keeps the options given for the searched facet when facet_by is an array with ${helperName}`, async () => {
+        const { searchClient, requests } = createAdapter({
+          additionalSearchParameters: {
+            query_by: "name,description",
+            facet_by: ["categories", "brand(sort_by: _alpha:asc)"],
+          },
+        });
+        const helper = algoliasearchHelper(searchClient, "products", { disjunctiveFacets: ["brand"] });
+
+        const result = await helper.searchForFacetValues("brand", "s", 5);
+
+        expect(requests[0].body.searches[0].facet_by).toBe("brand(sort_by: _alpha:asc)");
+        expect(valuesAndCounts(result.facetHits)).toEqual(
+          await facetCounts("brand", "s", { facet_by: "brand(sort_by: _alpha:asc)", max_facet_values: 5 }),
+        );
+      });
+
+      it(`sends the searched facet's strategy from a facet_strategy list with ${helperName}`, async () => {
+        const { searchClient, requests } = createAdapter({
+          additionalSearchParameters: {
+            query_by: "name,description",
+            facet_by: "categories,brand",
+            facet_strategy: "exhaustive,top_values",
+          },
+        });
+        const helper = algoliasearchHelper(searchClient, "products", { disjunctiveFacets: ["brand"] });
+
+        const result = await helper.searchForFacetValues("brand", "sam", 5);
+
+        expect(requests[0].body.searches[0]).toEqual(
+          expect.objectContaining({ facet_by: "brand", facet_strategy: "top_values" }),
+        );
+        expect(valuesAndCounts(result.facetHits)).toEqual(
+          await facetCounts("brand", "sam", { facet_strategy: "top_values" }),
+        );
+      });
+
+      it(`leaves out a configured facet_query with ${helperName}`, async () => {
+        const { searchClient, requests } = createAdapter({
+          additionalSearchParameters: {
+            query_by: "name,description",
+            facet_by: "categories,brand",
+            facet_query: "categories:cell",
+          },
+        });
+        const helper = algoliasearchHelper(searchClient, "products", { disjunctiveFacets: ["brand"] });
+
+        const top = await helper.searchForFacetValues("brand", "", 5);
+        const matching = await helper.searchForFacetValues("brand", "sam", 5);
+
+        expect(requests.map((request) => request.body.searches[0].facet_query)).toEqual([undefined, "brand:sam"]);
+        expect(valuesAndCounts(top.facetHits)).toEqual(await facetCounts("brand", "", { max_facet_values: 5 }));
+        expect(valuesAndCounts(matching.facetHits)).toEqual(await facetCounts("brand", "sam"));
+      });
+    });
+
+    it("sends the configured facet_by and facet_query for hit searches, even with facetName in the params", async () => {
+      const additionalSearchParameters = {
+        query_by: "name,description",
+        facet_by: "categories,brand(sort_by: _alpha:asc)",
+        facet_query: "categories:cell",
+      };
+      const { searchClient, requests } = createAdapter({ additionalSearchParameters });
+
+      await searchClient.search([
+        { indexName: "products", params: { query: "phone", facetName: "brand", facets: ["brand", "categories"] } },
+      ]);
+
+      expect(requests[0].body.searches[0]).toEqual(
+        expect.objectContaining({ facet_by: additionalSearchParameters.facet_by, facet_query: "categories:cell" }),
+      );
+    });
+
     it("still sends the configured facet_by for hit searches", async () => {
       const { searchClient, requests } = createAdapter({
         additionalSearchParameters: { query_by: "name,description", facet_by: "categories" },

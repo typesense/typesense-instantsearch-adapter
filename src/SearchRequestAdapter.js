@@ -556,18 +556,37 @@ export class SearchRequestAdapter {
   // Reuse that facet's entry from those parameters, so options like `brand(sort_by: _alpha:asc)` still apply.
   _adaptFacetSearchFacetBy(facetName, configuredFacetBy, collectionName) {
     const configuredEntry = this._splitFacetBy(configuredFacetBy).find(
-      (entry) => entry.split("(")[0].trim() === facetName,
+      (entry) => this._facetByEntryName(entry) === facetName,
     );
     return configuredEntry ?? this._adaptFacetBy(facetName, collectionName);
   }
 
-  // Split "a,b(sort_by: _alpha:asc),c" on the commas outside parentheses
+  // facet_strategy can list one strategy per facet_by entry: keep the one for the searched facet
+  _adaptFacetSearchFacetStrategy(facetName, configuredFacetBy, configuredFacetStrategy) {
+    if (configuredFacetStrategy == null) return undefined;
+    const strategies = [configuredFacetStrategy]
+      .flat()
+      .join(",")
+      .split(",")
+      .map((strategy) => strategy.trim());
+    if (strategies.length === 1) return strategies[0];
+    const index = this._splitFacetBy(configuredFacetBy).findIndex(
+      (entry) => this._facetByEntryName(entry) === facetName,
+    );
+    return strategies[index];
+  }
+
+  _facetByEntryName(entry) {
+    return entry.split("(")[0].trim();
+  }
+
+  // Split "a,b(sort_by: _alpha:asc),c", or the same entries as an array, on the commas outside parentheses
   _splitFacetBy(facetBy) {
     if (!facetBy) return [];
     const entries = [];
     let depth = 0;
     let current = "";
-    for (const char of facetBy) {
+    for (const char of [facetBy].flat().join(",")) {
       if (char === "(") depth += 1;
       if (char === ")") depth -= 1;
       if (char === "," && depth === 0) {
@@ -588,6 +607,7 @@ export class SearchRequestAdapter {
   _buildSearchParameters(instantsearchRequest) {
     const params = instantsearchRequest.params;
     const indexName = instantsearchRequest.indexName;
+    const isFacetSearch = instantsearchRequest.type === "facet";
     const adaptedCollectionName = this._adaptIndexName(indexName);
 
     // Convert all common parameters to snake case
@@ -610,7 +630,7 @@ export class SearchRequestAdapter {
     Object.assign(typesenseSearchParams, {
       collection: adaptedCollectionName,
       q: params.query === "" || params.query === undefined ? "*" : params.query,
-      facet_by: params.facetName
+      facet_by: isFacetSearch
         ? this._adaptFacetSearchFacetBy(
             params.facetName,
             snakeCasedAdditionalSearchParameters.facet_by,
@@ -627,9 +647,14 @@ export class SearchRequestAdapter {
       typesenseSearchParams.per_page = params.hitsPerPage;
     }
 
-    if (params.facetQuery) {
-      typesenseSearchParams.facet_query = `${params.facetName}:${params.facetQuery}`;
-      typesenseSearchParams.per_page = 0;
+    // A facet search sends its own facet_query and facet_strategy, not the ones set for hit searches
+    if (isFacetSearch) {
+      typesenseSearchParams.facet_query = params.facetQuery ? `${params.facetName}:${params.facetQuery}` : undefined;
+      typesenseSearchParams.facet_strategy = this._adaptFacetSearchFacetStrategy(
+        params.facetName,
+        snakeCasedAdditionalSearchParameters.facet_by,
+        snakeCasedAdditionalSearchParameters.facet_strategy,
+      );
     }
 
     if (params.ruleContexts && params.ruleContexts.length > 0) {
