@@ -699,6 +699,8 @@ const search = instantsearch({
   searchClient: {
     search: (requests) => selectedClient().search(requests),
     searchForFacetValues: (requests) => selectedClient().searchForFacetValues(requests),
+    // search.refresh() calls clearCache, so switching search types never shows cached results
+    clearCache: () => selectedClient().clearCache(),
   },
 });
 
