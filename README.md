@@ -663,50 +663,60 @@ The general idea is to first hook into the query life-cycle of Instantsearch, in
 
 Here's a demo that you can run locally to see this in action: [https://github.com/typesense/showcase-hn-comments-semantic-search](https://github.com/typesense/showcase-hn-comments-semantic-search).
 
-Here's how to do this in Instantsearch.js:
+Here's how to do this in Instantsearch.js. The example switches between keyword, semantic and hybrid search with a `<select id="search-type-select">`. Each search type gets its own adapter, so every request, including the first one after a page load, has the right `query_by` and vector query:
 
 ```javascript
-const typesenseInstantsearchAdapter = new TypesenseInstantSearchAdapter({
-  server: {
-    apiKey: "xyz",
-    nodes: [
-      {
-        host: "localhost",
-        port: "8108",
-        path: "/",
-        protocol: "http",
-      },
-    ],
-  },
-  additionalSearchParameters,
-});
-// from https://github.com/typesense/showcase-hn-comments-semantic-search/blob/8a33006cae58b425c53f56a64e1273e808cd9375/src/js/index.js#L101
-const searchClient = typesenseInstantsearchAdapter.searchClient;
-search = instantsearch({
-  searchClient,
-  indexName: INDEX_NAME,
-  routing: true,
-  async searchFunction(helper) {
-    // This fetches 200 (nearest neighbor) results for semantic / hybrid search
+let search;
 
-    let query = helper.getQuery().query;
-    const page = helper.getPage(); // Retrieve the current page
+function renderSearch(searchType) {
+  // Carry the query, refinements and page over to the new search type
+  const initialUiState = search?.getUiState();
+  search?.dispose();
 
-    if (query !== "" && ["semantic", "hybrid"].includes($("#search-type-select").val())) {
-      console.log(helper.getQuery().query);
-      helper
-        .setQueryParameter(
-          "typesenseVectorQuery", // <=== Special parameter that only works in typesense-instantsearch-adapter@2.7.0-3 and above
-          `embedding:([], k:200)`,
-        )
-        .setPage(page)
-        .search();
-      console.log(helper.getQuery().query);
-    } else {
-      helper.setQueryParameter("typesenseVectorQuery", null).setPage(page).search();
-    }
-  },
-});
+  const typesenseInstantsearchAdapter = new TypesenseInstantSearchAdapter({
+    server: {
+      apiKey: "xyz",
+      nodes: [
+        {
+          host: "localhost",
+          port: "8108",
+          path: "/",
+          protocol: "http",
+        },
+      ],
+    },
+    additionalSearchParameters: {
+      // Keyword search uses the text field, semantic search the embedding field, and hybrid search both
+      query_by: { keyword: "text", semantic: "embedding", hybrid: "text,embedding" }[searchType],
+      // Fetch 200 nearest neighbors, so semantic and hybrid results can be paginated
+      vector_query: searchType === "keyword" ? null : "embedding:([], k:200)",
+      exclude_fields: "embedding",
+    },
+  });
+
+  search = instantsearch({
+    searchClient: typesenseInstantsearchAdapter.searchClient,
+    indexName: INDEX_NAME,
+    routing: true,
+    initialUiState,
+  });
+
+  search.addWidgets([
+    configure({ hitsPerPage: 15 }),
+    searchBox({ container: "#searchbox" }),
+    refinementList({ container: "#by", attribute: "by", searchable: true }),
+    hits({
+      container: "#hits",
+      templates: { item: (hit, { components }) => components.Highlight({ hit, attribute: "text" }) },
+    }),
+    pagination({ container: "#pagination" }),
+  ]);
+  search.start();
+}
+
+const searchTypeSelect = document.querySelector("#search-type-select");
+renderSearch(searchTypeSelect.value);
+searchTypeSelect.addEventListener("change", () => renderSearch(searchTypeSelect.value));
 ```
 
 ## Caching
