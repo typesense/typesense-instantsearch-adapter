@@ -384,6 +384,28 @@ describe("SearchRequestAdapter", () => {
     });
   });
 
+  describe("._adaptFacetSearchFacetBy", () => {
+    it("uses the searched facet's entry from a configured facet_by, including options with commas", () => {
+      const subject = new SearchRequestAdapter([], null, new Configuration({}));
+
+      expect(
+        subject._adaptFacetSearchFacetBy("price", "categories, price(Low:[0, 100], High:[100, ]),brand", "products"),
+      ).toEqual("price(Low:[0, 100], High:[100, ])");
+      expect(subject._adaptFacetSearchFacetBy("brand", "categories,brand", "products")).toEqual("brand");
+    });
+
+    it("falls back to the searched facet and its facetByOptions", () => {
+      const subject = new SearchRequestAdapter(
+        [],
+        null,
+        new Configuration({ facetByOptions: { brand: "(sort_by: _alpha:asc)" } }),
+      );
+
+      expect(subject._adaptFacetSearchFacetBy("brand", "categories", "products")).toEqual("brand(sort_by: _alpha:asc)");
+      expect(subject._adaptFacetSearchFacetBy("brand", undefined, "products")).toEqual("brand(sort_by: _alpha:asc)");
+    });
+  });
+
   describe("._adaptGeoFilter", () => {
     it("adapts the given geo bounding box filter", () => {
       const subject = new SearchRequestAdapter([], null, {
