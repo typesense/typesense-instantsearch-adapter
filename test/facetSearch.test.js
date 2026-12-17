@@ -273,4 +273,62 @@ describe("Facet search", () => {
       expect(valuesAndCounts(result.facetHits)).toEqual(await facetCounts("brand", "sam"));
     });
   });
+
+  describe("with conversational search enabled", () => {
+    // A conversational search needs an LLM model, so this checks the requests the adapter sends
+    function createConversationalAdapter() {
+      const { adapter, searchClient } = createAdapter({
+        additionalSearchParameters: { query_by: "name", conversation: true, conversation_model_id: "conv-model" },
+        collectionSpecificSearchParameters: { products: { query_by: "name", conversationId: "conv-1" } },
+      });
+      const calls = [];
+      adapter.typesenseClient.multiSearch.perform = async (body, commonParams) => {
+        calls.push({ searches: body.searches, commonParams });
+        return {
+          results: body.searches.map(() => ({
+            found: 1,
+            out_of: 1,
+            page: 1,
+            hits: [],
+            search_time_ms: 0,
+            request_params: { per_page: 0 },
+            facet_counts: [{ field_name: "brand", counts: [{ value: "Samsung", highlighted: "Samsung", count: 1 }] }],
+          })),
+        };
+      };
+      return { searchClient, calls };
+    }
+
+    it("sends facet searches without conversation parameters", async () => {
+      const { searchClient, calls } = createConversationalAdapter();
+
+      await searchClient.search([
+        { indexName: "products", params: { query: "phones" } },
+        { indexName: "products", type: "facet", facet: "brand", params: { facetQuery: "sa", query: "shirts" } },
+        { indexName: "products", type: "facet", facet: "brand", params: { facetQuery: "sa", query: "hats" } },
+      ]);
+
+      expect(calls).toHaveLength(2);
+      expect(calls[0].commonParams).toEqual(
+        expect.objectContaining({ q: "phones", conversation: true, conversation_model_id: "conv-model" }),
+      );
+      expect(calls[1].commonParams).toEqual({});
+      expect(calls[1].searches.map((search) => search.q)).toEqual(["shirts", "hats"]);
+      calls[1].searches.forEach((search) => {
+        expect(Object.keys(search).filter((key) => key.startsWith("conversation"))).toEqual([]);
+      });
+    });
+
+    it("sends legacy searchForFacetValues requests without conversation parameters", async () => {
+      const { searchClient, calls } = createConversationalAdapter();
+
+      await searchClient.searchForFacetValues([
+        { indexName: "products", params: { facetName: "brand", facetQuery: "sa", facets: ["brand"], query: "shirts" } },
+      ]);
+
+      expect(calls[0].commonParams).toEqual({});
+      expect(calls[0].searches[0]).toEqual(expect.objectContaining({ q: "shirts", facet_query: "brand:sa" }));
+      expect(Object.keys(calls[0].searches[0]).filter((key) => key.startsWith("conversation"))).toEqual([]);
+    });
+  });
 });

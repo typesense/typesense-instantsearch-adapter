@@ -102,10 +102,10 @@ export default class TypesenseInstantsearchAdapter {
   async searchTypesenseForFacetValuesAndAdapt(instantsearchRequests) {
     let typesenseResponse;
     try {
-      typesenseResponse = await this._adaptAndPerformTypesenseRequest(instantsearchRequests, {
-        ...this.configuration,
-        union: false,
-      });
+      typesenseResponse = await this._adaptAndPerformTypesenseRequest(
+        instantsearchRequests,
+        this._facetSearchConfiguration(),
+      );
 
       const adaptedResponses = typesenseResponse.results.map((typesenseResult, index) => {
         this._validateTypesenseResult(typesenseResult);
@@ -122,6 +122,25 @@ export default class TypesenseInstantsearchAdapter {
       console.error(error);
       throw error;
     }
+  }
+
+  // Facet searches only read facet counts. Send them as a plain multi search: a union would merge them,
+  // and conversation parameters would share the first request's query and ask for an answer.
+  _facetSearchConfiguration() {
+    const withoutConversation = (parameters = {}) =>
+      Object.fromEntries(Object.entries(parameters).filter(([key]) => !key.startsWith("conversation")));
+
+    return {
+      ...this.configuration,
+      union: false,
+      additionalSearchParameters: withoutConversation(this.configuration.additionalSearchParameters),
+      collectionSpecificSearchParameters: Object.fromEntries(
+        Object.entries(this.configuration.collectionSpecificSearchParameters).map(([collection, parameters]) => [
+          collection,
+          withoutConversation(parameters),
+        ]),
+      ),
+    };
   }
 
   async _adaptAndPerformTypesenseRequest(instantsearchRequests, configuration = this.configuration) {
