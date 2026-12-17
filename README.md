@@ -693,12 +693,20 @@ const adapters = {
 const searchTypeSelect = document.querySelector("#search-type-select");
 const selectedClient = () => adapters[searchTypeSelect.value].searchClient;
 
+// If the search type changes while a search runs, search again with the new one,
+// so the results never come from a search type that's no longer selected
+async function searchWithSelectedType(method, requests) {
+  const searchType = searchTypeSelect.value;
+  const response = await adapters[searchType].searchClient[method](requests);
+  return searchType === searchTypeSelect.value ? response : searchWithSelectedType(method, requests);
+}
+
 const search = instantsearch({
   indexName: INDEX_NAME,
   routing: true,
   searchClient: {
-    search: (requests) => selectedClient().search(requests),
-    searchForFacetValues: (requests) => selectedClient().searchForFacetValues(requests),
+    search: (requests) => searchWithSelectedType("search", requests),
+    searchForFacetValues: (requests) => searchWithSelectedType("searchForFacetValues", requests),
     // search.refresh() calls clearCache, so switching search types never shows cached results
     clearCache: () => selectedClient().clearCache(),
   },
@@ -719,6 +727,8 @@ search.start();
 // Search again with the new search type, keeping the query, refinements and page
 searchTypeSelect.addEventListener("change", () => search.refresh());
 ```
+
+Semantic search returns at most `k` results, 200 here. With 15 hits per page that's 14 pages, so switching to semantic search on a later keyword page shows no results.
 
 ## Caching
 
