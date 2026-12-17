@@ -123,8 +123,6 @@ export default class TypesenseInstantsearchAdapter {
         facetName,
         facets: [facetName],
         maxValuesPerFacet: params.maxFacetHits ?? params.maxValuesPerFacet,
-        // Facet searches only read facet_counts, even when facetQuery is empty
-        hitsPerPage: 0,
       },
     };
   }

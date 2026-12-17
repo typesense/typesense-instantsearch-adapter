@@ -647,7 +647,8 @@ export class SearchRequestAdapter {
       typesenseSearchParams.per_page = params.hitsPerPage;
     }
 
-    // A facet search sends its own facet_query and facet_strategy, not the ones set for hit searches
+    // A facet search sends its own facet_query and facet_strategy, not the ones set for hit searches.
+    // It keeps per_page: a semantic search without k fetches per_page nearest neighbors, and counts facets on them.
     if (isFacetSearch) {
       typesenseSearchParams.facet_query = params.facetQuery ? `${params.facetName}:${params.facetQuery}` : undefined;
       typesenseSearchParams.facet_strategy = this._adaptFacetSearchFacetStrategy(

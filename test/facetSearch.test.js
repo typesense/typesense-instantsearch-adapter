@@ -72,7 +72,6 @@ describe("Facet search", () => {
           facet_by: "brand",
           facet_query: "brand:sam",
           max_facet_values: 5,
-          per_page: 0,
         }),
       ]);
       expect(valuesAndCounts(result.facetHits)).toEqual(await facetCounts("brand", "sam"));
@@ -134,7 +133,7 @@ describe("Facet search", () => {
       expect(result.facetHits.filter((hit) => hit.isRefined)).toHaveLength(1);
     });
 
-    it("returns the most frequent values for an empty facet query without fetching hits", async () => {
+    it("returns the most frequent values for an empty facet query", async () => {
       const { searchClient, requests } = createAdapter();
       const helper = algoliasearchHelperV4(searchClient, "products", {
         disjunctiveFacets: ["brand"],
@@ -144,7 +143,7 @@ describe("Facet search", () => {
 
       const result = await helper.searchForFacetValues("brand", "", 3);
 
-      expect(requests[0].body.searches[0]).toEqual(expect.objectContaining({ q: "*", per_page: 0 }));
+      expect(requests[0].body.searches[0]).toEqual(expect.objectContaining({ q: "*", per_page: 20 }));
       expect(requests[0].body.searches[0].facet_query).toBeUndefined();
       expect(valuesAndCounts(result.facetHits)).toEqual(await facetCounts("brand", "", { max_facet_values: 3 }));
     });
@@ -236,7 +235,7 @@ describe("Facet search", () => {
       expect(result.facetHits[0].isRefined).toBe(false);
     });
 
-    it("returns maxFacetHits values for the searched facet without fetching hits", async () => {
+    it("returns maxFacetHits values for the searched facet", async () => {
       const { searchClient, requests } = createAdapter();
       const helper = algoliasearchHelperV3(searchClient, "products", {
         disjunctiveFacets: ["brand"],
@@ -248,7 +247,7 @@ describe("Facet search", () => {
       const result = await helper.searchForFacetValues("brand", "", 3);
 
       expect(requests[0].body.searches[0]).toEqual(
-        expect.objectContaining({ facet_by: "brand", max_facet_values: 3, per_page: 0 }),
+        expect.objectContaining({ facet_by: "brand", max_facet_values: 3, per_page: 15 }),
       );
       expect(valuesAndCounts(result.facetHits)).toEqual(await facetCounts("brand", "", { max_facet_values: 3 }));
     });
